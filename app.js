@@ -5,6 +5,7 @@ const DAY = 86400000;
 const DAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
 const ORDER = [1, 2, 3, 4, 5, 6, 0];
 const $ = (id) => document.getElementById(id);
+const MAX_EMPLOYEES = 5;
 
 function makeEmployee(index) {
   return {
@@ -16,7 +17,7 @@ function makeEmployee(index) {
   };
 }
 function defaults() {
-  return { version: 1, company: "", month: "2026-12", stage: "42", employees: [makeEmployee(1), makeEmployee(2)] };
+  return { version: 1, company: "", month: "2026-12", stage: "42", count: 2, employees: Array.from({ length: MAX_EMPLOYEES }, (_, i) => makeEmployee(i + 1)) };
 }
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -51,14 +52,18 @@ function rowFor(employee, value) {
   return employee.overrides[value] || employee.week[weekday(value)];
 }
 function validate(data) {
-  if (!data || data.version !== 1 || typeof data.company !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(data.month) || !["42", "40", "44"].includes(data.stage) || !Array.isArray(data.employees) || data.employees.length !== 2) return false;
+  if (!data || data.version !== 1 || typeof data.company !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(data.month) || !["42", "40", "44"].includes(data.stage) || !Array.isArray(data.employees) || data.employees.length < 1 || data.employees.length > MAX_EMPLOYEES || (data.count !== undefined && (!Number.isInteger(data.count) || data.count < 1 || data.count > data.employees.length))) return false;
   const validRow = (row) => row && typeof row.off === "boolean" && toMinutes(row.entry) !== null && toMinutes(row.exit) !== null && Number.isInteger(row.interval) && row.interval >= 0 && row.interval <= 240;
   return data.employees.every((employee) => typeof employee.name === "string" && toMinutes(employee.entry) !== null && Number.isInteger(employee.interval) && employee.interval >= 0 && employee.interval <= 240 && Array.isArray(employee.week) && employee.week.length === 7 && employee.week.every(validRow) && employee.overrides && Object.entries(employee.overrides).every(([key, row]) => /^\d{4}-\d{2}-\d{2}$/.test(key) && Number.isFinite(date(key).getTime()) && iso(date(key)) === key && validRow(row)));
 }
 let state = defaults();
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-  if (validate(saved)) state = saved;
+  if (validate(saved)) {
+    state = saved;
+    if (state.count === undefined) state.count = state.employees.length;
+    while (state.employees.length < MAX_EMPLOYEES) state.employees.push(makeEmployee(state.employees.length + 1));
+  }
 } catch (error) { /* A simulação permanece disponível sem armazenamento. */ }
 
 function save() {
@@ -121,11 +126,11 @@ const tableHead = '<thead><tr><th>Folga / dia</th><th>Entrada</th><th>Almoço (m
 function employeeHTML(employee, index) {
   const analysis = analyze(employee);
   const name = employee.name || "Funcionário " + (index + 1);
-  return '<article class="employee-card"><div class="print-heading">AM Agro Contábil · ' + E(state.company || "Simulação da equipe") + ' · ' + state.month + ' · referência ' + state.stage + 'h</div><div class="employee-top"><h3>' + E(name) + '</h3><label>Nome do funcionário<input maxlength="80" data-employee="' + index + '" data-config="name" value="' + E(employee.name) + '"></label></div><div class="preset-line"><label>Entrada do exemplo<input type="time" required data-employee="' + index + '" data-config="entry" value="' + employee.entry + '"></label><label>Almoço do exemplo (min)<input type="number" min="0" max="240" step="1" data-employee="' + index + '" data-config="interval" value="' + employee.interval + '"></label><button data-example="weekdays" data-employee="' + index + '">Exemplo de segunda a sexta</button><button data-example="saturday" data-employee="' + index + '">Exemplo de terça a sábado</button></div><div class="totals"><div>Semana padrão<b>' + hm(analysis.weekMinutes) + '</b></div><div>Folgas por semana<b>' + analysis.weekOff + ' dias</b></div><div>Trabalho no mês simulado<b>' + hm(analysis.monthMinutes) + '</b></div></div><div class="table-scroll"><table class="weekly">' + tableHead + '<tbody>' + ORDER.map((day) => rowHTML(index, day, employee.week[day])).join("") + '</tbody></table></div><p class="helper">Marque os dias de folga e ajuste os horários. Os exemplos distribuem a etapa selecionada em cinco dias. Para uma jornada contratual menor, preencha os horários combinados com a empresa.</p>' + analysis.warnings.map((message) => '<div class="warning">' + E(message) + '</div>').join("") + '<details class="month-details" data-month-panel="' + index + '"><summary>Ver e ajustar o calendário de ' + state.month.slice(5) + "/" + state.month.slice(0, 4) + '</summary><p class="helper">O calendário repete a semana padrão. Ajuste os feriados e as datas específicas manualmente. Feriados não são marcados automaticamente. As semanas das bordas usam o padrão também nos dias dos meses vizinhos.</p><div class="table-scroll"><table class="monthly">' + tableHead + '<tbody>' + analysis.monthRows.map((item) => rowHTML(index, weekday(item.date), item.row, item.date)).join("") + '</tbody></table></div></details><div class="weekly-check">' + analysis.fullWeeks.map((week) => '<div>Semana ' + week.start.slice(8) + "/" + week.start.slice(5, 7) + " a " + week.end.slice(8) + "/" + week.end.slice(5, 7) + " · " + hm(week.total) + " · " + week.off + " folga(s)</div>").join("") + '</div></article>';
+  return '<article class="employee-card"><div class="print-heading">Escala de trabalho · ' + E(state.company || "Simulação da equipe") + ' · ' + state.month + ' · referência ' + state.stage + 'h<br><small>Simulação para planejamento, elaborada com o apoio da AM Agro Contábil. Sujeita à conferência do escritório e do RH.</small></div><div class="employee-top"><h3>' + E(name) + '</h3><label>Nome do funcionário<input maxlength="80" data-employee="' + index + '" data-config="name" value="' + E(employee.name) + '"></label></div><div class="preset-line"><label>Entrada do exemplo<input type="time" required data-employee="' + index + '" data-config="entry" value="' + employee.entry + '"></label><label>Almoço do exemplo (min)<input type="number" min="0" max="240" step="1" data-employee="' + index + '" data-config="interval" value="' + employee.interval + '"></label><button data-example="weekdays" data-employee="' + index + '">Exemplo de segunda a sexta</button><button data-example="saturday" data-employee="' + index + '">Exemplo de terça a sábado</button></div><div class="totals"><div>Semana padrão<b>' + hm(analysis.weekMinutes) + '</b></div><div>Folgas por semana<b>' + analysis.weekOff + ' dias</b></div><div>Trabalho no mês simulado<b>' + hm(analysis.monthMinutes) + '</b></div></div><div class="table-scroll"><table class="weekly">' + tableHead + '<tbody>' + ORDER.map((day) => rowHTML(index, day, employee.week[day])).join("") + '</tbody></table></div><p class="helper">Marque os dias de folga e ajuste os horários. Os exemplos distribuem a etapa selecionada em cinco dias. Para uma jornada contratual menor, preencha os horários combinados com a empresa.</p>' + analysis.warnings.map((message) => '<div class="warning">' + E(message) + '</div>').join("") + '<details class="month-details" data-month-panel="' + index + '"><summary>Ver e ajustar o calendário de ' + state.month.slice(5) + "/" + state.month.slice(0, 4) + '</summary><p class="helper">O calendário repete a semana padrão. Ajuste os feriados e as datas específicas manualmente. Feriados não são marcados automaticamente. As semanas das bordas usam o padrão também nos dias dos meses vizinhos.</p><div class="table-scroll"><table class="monthly">' + tableHead + '<tbody>' + analysis.monthRows.map((item) => rowHTML(index, weekday(item.date), item.row, item.date)).join("") + '</tbody></table></div></details><div class="weekly-check">' + analysis.fullWeeks.map((week) => '<div>Semana ' + week.start.slice(8) + "/" + week.start.slice(5, 7) + " a " + week.end.slice(8) + "/" + week.end.slice(5, 7) + " · " + hm(week.total) + " · " + week.off + " folga(s)</div>").join("") + '</div></article>';
 }
 function render() {
   const opened = [...document.querySelectorAll("[data-month-panel][open]")].map((element) => element.dataset.monthPanel);
-  $("employees").innerHTML = state.employees.map(employeeHTML).join("");
+  $("employees").innerHTML = state.employees.slice(0, state.count).map(employeeHTML).join("");
   for (const value of opened) document.querySelector('[data-month-panel="' + value + '"]').open = true;
 }
 function fillExample(index, type) {
@@ -141,9 +146,9 @@ function fillExample(index, type) {
 }
 document.addEventListener("change", (event) => {
   const input = event.target;
-  if (["company", "month", "stage"].includes(input.id)) {
+  if (["company", "month", "stage", "count"].includes(input.id)) {
     if (!input.checkValidity() || input.id === "month" && !input.value) return;
-    state[input.id] = input.value;
+    state[input.id] = input.id === "count" ? Number(input.value) : input.value;
     render();
     save();
     return;
@@ -177,7 +182,7 @@ document.addEventListener("click", (event) => {
   }
 });
 $("reset").addEventListener("click", () => {
-  if (!window.confirm("Limpar todos os dados dos dois funcionários? Salve em PDF antes, se desejar guardar.")) return;
+  if (!window.confirm("Limpar todos os dados dos funcionários? Salve em PDF antes, se desejar guardar.")) return;
   state = defaults();
   syncFields();
   render();
@@ -187,8 +192,9 @@ function syncFields() {
   $("company").value = state.company;
   $("month").value = state.month;
   $("stage").value = state.stage;
+  $("count").value = String(state.count);
 }
-// O relatório impresso inclui os calendários dos dois funcionários.
+// O relatório impresso inclui os calendários de todos os funcionários exibidos.
 let temporaryPrint = [];
 window.addEventListener("beforeprint", () => {
   document.querySelectorAll(".employee-card").forEach((article, index) => {
@@ -205,6 +211,14 @@ window.addEventListener("afterprint", () => {
   temporaryPrint.forEach((element) => element.remove());
   temporaryPrint = [];
 });
+// O título do documento vira o nome sugerido do arquivo PDF.
+let originalTitle = document.title;
+function pdfTitle() {
+  const clean = (state.company || "Empresa").replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 50) || "Empresa";
+  return "Escala " + clean + " " + state.month;
+}
+window.addEventListener("beforeprint", () => { originalTitle = document.title === pdfTitle() ? originalTitle : document.title; document.title = pdfTitle(); });
+window.addEventListener("afterprint", () => { document.title = originalTitle; });
 $("print").addEventListener("click", () => window.print());
 syncFields();
 render();
